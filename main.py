@@ -660,5 +660,236 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="metric-label">稼働エージェント</div>
         <div style="font-weight:700;">890M units</div>
       </div>
+              <div class="metric-label">処理速度</div>
+        <div style="font-weight:700;">0.01ms</div>
+      </div>
+      <div class="box">
+        <div class="metric-label">ネットワーク</div>
+        <div style="font-weight:700;">FULL-MATRIX</div>
+      </div>
+    </div>
+
+    <div class="grid-4">
+      <div class="box">
+        <div style="font-weight:700;text-align:center;">Bitcoin</div>
+        <div id="qr-BTC" class="qr-wrap"></div>
+        <div class="addr-box">bc1qtr94rkd0fth0h6h28kqra2vyfpwa2efjd7zac</div>
+        <button class="btn-pr btn-sm" onclick="copyAddr('BTC', 'bc1qtr94rkd0fth0h6h28kqra2vyfpwa2efjd7zac')">■ コピー</button>
+      </div>
+      <div class="box">
+        <div style="font-weight:700;text-align:center;">Solana</div>
+        <div id="qr-SOL" class="qr-wrap"></div>
+        <div class="addr-box">7sLgcu4qFvg6Ncy5Lv15c9er2XchuuX8hhdtnDEYU7nf</div>
+        <button class="btn-pr btn-sm" onclick="copyAddr('SOL', '7sLgcu4qFvg6Ncy5Lv15c9er2XchuuX8hhdtnDEYU7nf')">■ コピー</button>
+      </div>
+      <div class="box">
+        <div style="font-weight:700;text-align:center;">Ethereum</div>
+        <div id="qr-ETH" class="qr-wrap"></div>
+        <div class="addr-box">0xD67146D008a19B74Df08f4cb7DcA2Ce6E69B4B68</div>
+        <button class="btn-pr btn-sm" onclick="copyAddr('ETH', '0xD67146D008a19B74Df08f4cb7DcA2Ce6E69B4B68')">■ コピー</button>
+      </div>
+      <div class="box">
+        <div style="font-weight:700;text-align:center;">Bitcoin SV</div>
+        <div id="qr-BSV" class="qr-wrap"></div>
+        <div class="addr-box">1Mb66LHoKUEgBeAekgr9uTTV7R235tuy9S</div>
+        <button class="btn-pr btn-sm" onclick="copyAddr('BSV', '1Mb66LHoKUEgBeAekgr9uTTV7R235tuy9S')">■ コピー</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-head">
+      <div class="sec-head-left">
+        <h2 class="sec-title">企業情報 / 概要</h2>
+        <span class="badge">QLAX</span>
+      </div>
+    </div>
+    <p class="box-desc" style="margin-bottom:6px;">ASGARD v4.0は、従量課金API・インテント仲介・マルチチェーンオラクル・AIエージェント自動発見プロトコルを完全統合した次世代M2Mインフラストラクチャです。</p>
+    <p class="box-desc" style="margin-bottom:6px;">QLAXは、福岡県を拠点に自律金融経済マトリックスを開発しています。</p>
+    <div style="font-size:0.78rem;color:#c084fc;font-weight:700;">運営責任者: QLAX</div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const WALLETS_DATA = {
+  BTC: "bc1qtr94rkd0fth0h6h28kqra2vyfpwa2efjd7zac",
+  SOL: "7sLgcu4qFvg6Ncy5Lv15c9er2XchuuX8hhdtnDEYU7nf",
+  ETH: "0xD67146D008a19B74Df08f4cb7DcA2Ce6E69B4B68",
+  BSV: "1Mb66LHoKUEgBeAekgr9uTTV7R235tuy9S"
+};
+
+let cachedFeed = null;
+let cachedManifest = null;
+let activeAiTab = "feed";
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+function appendLog(cat, msg, ts) {
+  const box = document.getElementById("streamBox");
+  const timeStr = ts || new Date().toLocaleTimeString();
+  const div = document.createElement("div");
+  div.className = "log-line";
+  div.innerHTML = `<span class="log-ts">[${timeStr}]</span> <span class="log-cat">[${cat}]</span> <span class="log-msg">${msg}</span>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function updatePoolDisplay(val) {
+  const el = document.getElementById("poolVal");
+  if (el && typeof val === "number") {
+    el.textContent = "$" + val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+}
+
+function renderAllQRCodes() {
+  Object.entries(WALLETS_DATA).forEach(([chain, addr]) => {
+    const container = document.getElementById(`qr-${chain}`);
+    if (!container) return;
+    container.innerHTML = "";
+    if (window.QRCode) {
+      new QRCode(container, {
+        text: addr,
+        width: 104,
+        height: 104,
+        colorDark: "#05030a",
+        colorLight: "#ffffff",
+        correctLevel: QRCode.CorrectLevel.M
+      });
+    } else {
+      container.innerHTML = `<div style="color:#05030a;font-size:0.7rem;font-weight:700;">${chain} QR</div>`;
+    }
+  });
+}
+
+function renderAiTabContent() {
+  const view = document.getElementById("aiDataView");
+  if (!view) return;
+  let payload = {};
+  if (activeAiTab === "feed") {
+    payload = cachedFeed || { status: "syncing..." };
+  } else if (activeAiTab === "manifest") {
+    payload = cachedManifest || { status: "syncing..." };
+  } else if (activeAiTab === "wallets") {
+    payload = cachedFeed ? cachedFeed.settlement_registry : WALLETS_DATA;
+  } else if (activeAiTab === "schema") {
+    payload = cachedManifest ? cachedManifest.capabilities : [];
+  }
+  view.textContent = JSON.stringify(payload, null, 2);
+}
+
+function switchAiTab(tabName) {
+  activeAiTab = tabName;
+  ["feed", "manifest", "wallets", "schema"].forEach(name => {
+    const btn = document.getElementById(`tab-${name}`);
+    if (btn) btn.classList.toggle("active", name === tabName);
+  });
+  renderAiTabContent();
+}
+
+async function refreshAiFeed() {
+  try {
+    const [feedRes, manifestRes] = await Promise.all([
+      fetch("/api/v4/ai-feed"),
+      fetch("/.well-known/agent.json")
+    ]);
+    cachedFeed = await feedRes.json();
+    cachedManifest = await manifestRes.json();
+    renderAiTabContent();
+  } catch (e) {
+    appendLog("AI-FEED", `フィード同期待機中: ${e.message}`);
+  }
+}
+
+function copyCurrentAiJson() {
+  const view = document.getElementById("aiDataView");
+  if (!view) return;
+  copyTextRaw(view.textContent, "AI構造化JSONをコピーしました");
+}
+
+function copyTextRaw(text, toastMsg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast(toastMsg)).catch(() => fallbackTextCopy(text, toastMsg));
+  } else {
+    fallbackTextCopy(text, toastMsg);
+  }
+}
+
+function fallbackTextCopy(text, toastMsg) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand("copy");
+  document.body.removeChild(ta);
+  showToast(toastMsg);
+}
+
+async function runAction(endpoint, defaultCat) {
+  appendLog(defaultCat, `リクエスト送信中 -> ${endpoint}`);
+  try {
+    const res = await fetch(endpoint, { method: "POST" });
+    const data = await res.json();
+    if (typeof data.pool_usd === "number") {
+      updatePoolDisplay(data.pool_usd);
+    }
+    appendLog(data.category || defaultCat, data.message || JSON.stringify(data));
+    showToast(data.message || "完了しました");
+    refreshAiFeed();
+  } catch (err) {
+    appendLog("ERROR", `通信エラー: ${err.message}`);
+    showToast("エラーが発生しました");
+  }
+}
+
+function copyAddr(chain, addr) {
+  copyTextRaw(addr, `${chain} アドレスをコピーしました`);
+  appendLog("WALLET", `${chain} アドレスをコピーしました: ${addr}`);
+}
+
+window.addEventListener("DOMContentLoaded", async () => {
+  renderAllQRCodes();
+  setTimeout(renderAllQRCodes, 400);
+  try {
+    const res = await fetch("/api/v4/status");
+    const data = await res.json();
+    if (typeof data.pool_usd === "number") {
+      updatePoolDisplay(data.pool_usd);
+    }
+    if (Array.isArray(data.logs)) {
+      data.logs.forEach(item => appendLog(item.category, item.message, item.ts));
+    }
+  } catch (e) {}
+  await refreshAiFeed();
+});
+
+(function connectWS() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(`${proto}//${location.host}/ws/telemetry`);
+  ws.onmessage = (event) => {
+    try {
+      const payload = JSON.parse(event.data);
+      if (payload.category && payload.message) {
+        appendLog(payload.category, payload.message, payload.ts);
+      }
+      if (typeof payload.pool_usd === "number") {
+        updatePoolDisplay(payload.pool_usd);
+      }
+      refreshAiFeed();
+    } catch (_) {}
+  };
+  ws.onclose = () => setTimeout(connectWS, 4000);
+})();
+</script>
+</body>
+</html>
+"""
+
       <div class="box">
         <div class="metric-label"
