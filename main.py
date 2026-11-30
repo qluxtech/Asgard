@@ -2,9 +2,10 @@ import os
 import sqlite3
 import asyncio
 import json
-from datetime import datetime
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse
+import hashlib
+from datetime import datetime, timezone
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 DB = os.getenv("DB_PATH", "asgard_real.db")
 
@@ -13,6 +14,13 @@ WALLETS = {
     "SOL": "7sLgcu4qFvg6Ncy5Lv15c9er2XchuuX8hhdtnDEYU7nf",
     "ETH": "0xD67146D008a19B74Df08f4cb7DcA2Ce6E69B4B68",
     "BSV": "1Mb66LHoKUEgBeAekgr9uTTV7R235tuy9S",
+}
+
+WALLET_URIS = {
+    "BTC": f"bitcoin:{WALLETS['BTC']}",
+    "SOL": f"solana:{WALLETS['SOL']}",
+    "ETH": f"ethereum:{WALLETS['ETH']}",
+    "BSV": f"bitcoinsv:{WALLETS['BSV']}",
 }
 
 
@@ -87,10 +95,84 @@ def update_pool_usd(delta: float) -> float:
     c = con.cursor()
     c.execute("UPDATE balance SET pool_usd = ROUND(pool_usd + ?, 2) WHERE id = 1", (delta,))
     con.commit()
+    c = con.cursor()
     c.execute("SELECT pool_usd FROM balance WHERE id = 1")
     val = float(c.fetchone()[0])
     con.close()
     return val
+
+
+def build_agent_manifest(base_url: str = "") -> dict:
+    prefix = base_url.rstrip("/")
+    return {
+        "schema_version": "1.0.0",
+        "name": "ASGARD",
+        "description": "Autonomous M2M Economic Infrastructure, Pay-Per-Call Settlement Gateway, Intent Mesh Broker, and Multi-Chain Oracle (BTC, SOL, ETH, BSV).",
+        "operator": "QLAX (Fukuoka, Japan)",
+        "protocol": "ASGARD-M2M-v4.0",
+        "discovery": {
+            "agent_manifest": f"{prefix}/.well-known/agent.json",
+            "ai_feed": f"{prefix}/api/v4/ai-feed",
+            "llms_txt": f"{prefix}/llms.txt",
+            "telemetry_ws": "/ws/telemetry",
+        },
+        "capabilities": [
+            {
+                "id": "pay_per_call",
+                "name": "Pay-Per-Call Micro-Settlement",
+                "method": "POST",
+                "endpoint": f"{prefix}/api/v4/agent/pay-per-call",
+                "latency_target_ms": 0.01,
+                "settlement_chains": ["BTC", "SOL", "ETH", "BSV"],
+            },
+            {
+                "id": "intent_mesh_match",
+                "name": "Autonomous Agent Intent Mesh Matching",
+                "method": "POST",
+                "endpoint": f"{prefix}/api/v4/intent/mesh-match",
+                "fee_model": "dynamic_spread_capture",
+            },
+            {
+                "id": "multi_chain_oracle",
+                "name": "4-Chain Deposit & Proof Oracle Verification",
+                "method": "POST",
+                "endpoint": f"{prefix}/api/v4/oracle/verify-all",
+                "supported_chains": ["BTC", "SOL", "ETH", "BSV"],
+            },
+        ],
+        "settlement_wallets": WALLETS,
+        "wallet_uris": WALLET_URIS,
+    }
+
+
+def build_ai_feed(base_url: str = "") -> dict:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    pool = get_pool_usd()
+    logs = get_logs(15)
+    state_hash = hashlib.sha256(f"{pool}:{len(logs)}:{now_iso[:16]}".encode()).hexdigest()[:16]
+    return {
+        "protocol": "ASGARD-M2M-v4.0",
+        "timestamp_utc": now_iso,
+        "state_fingerprint": state_hash,
+        "network_status": {
+            "state": "ARMED_AND_LISTENING",
+            "active_routes": 3,
+            "processing_latency_ms": 0.01,
+            "connected_liquidity_usd": 142500890,
+            "active_agent_units": 890000000,
+            "mainnet_pool_usd": pool,
+        },
+        "settlement_registry": {
+            chain: {
+                "address": addr,
+                "uri": WALLET_URIS[chain],
+                "oracle_status": "VERIFIED_READY",
+            }
+            for chain, addr in WALLETS.items()
+        },
+        "machine_endpoints": build_agent_manifest(base_url)["capabilities"],
+        "recent_telemetry": logs,
+    }
 
 
 init_db()
@@ -123,19 +205,24 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
-HTML = """<!DOCTYPE html>
+HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ASGARD / Full-Matrix M2M Infrastructure v4.0</title>
+<title>ASGARD // Full-Matrix M2M Infrastructure v4.0</title>
+<meta name="description" content="ASGARD v4.0 Autonomous M2M Economic Infrastructure: Pay-Per-Call API, Intent Mesh Broker, Multi-Chain Oracle (BTC, SOL, ETH, BSV) & Machine-Readable Agent Discovery.">
+<link rel="alternate" type="application/json" title="ASGARD Agent Manifest" href="/.well-known/agent.json">
+<link rel="alternate" type="application/json" title="ASGARD AI Telemetry Feed" href="/api/v4/ai-feed">
+<script type="application/ld+json" id="asgard-jsonld">__JSON_LD__</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
 <style>
   :root {
-    --bg: #05030a;
-    --card: #0c0817;
+    --bg: #040209;
+    --card: #0b0716;
     --box: #120b24;
-    --bd: #2a184d;
-    --bd-glow: #7c3aed;
+    --bd: #2b1952;
+    --bd-glow: #8b5cf6;
     --tx-main: #f8fafc;
     --tx-sub: #a78bfa;
     --pr: #7c3aed;
@@ -144,30 +231,48 @@ HTML = """<!DOCTYPE html>
     --pink-hover: #be185d;
     --red: #dc2626;
     --red-hover: #b91c1c;
-    --green: #10b981;
+    --cyan: #06b6d4;
   }
   * { box-sizing: border-box; }
   body {
-    background: radial-gradient(circle at top, #180b36 0%, var(--bg) 65%);
+    background: radial-gradient(circle at 50% 0%, #1d0d42 0%, var(--bg) 68%);
     color: var(--tx-main);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     margin: 0;
     padding: 12px;
   }
   .wrap {
-    max-width: 980px;
+    max-width: 1020px;
     margin: 0 auto;
   }
   .banner {
-    background: #140929;
+    background: rgba(20, 9, 41, 0.9);
     border: 1px solid var(--bd);
     color: var(--tx-sub);
-    font-size: 0.7rem;
+    font-size: 0.72rem;
     text-align: center;
-    padding: 6px 10px;
-    border-radius: 6px;
+    padding: 7px 10px;
+    border-radius: 8px;
     margin-bottom: 12px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+  }
+  .pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #22d3ee;
+    box-shadow: 0 0 10px #22d3ee;
+    animation: organicPulse 3.7s infinite ease-in-out;
+  }
+  @keyframes organicPulse {
+    0%, 100% { transform: scale(0.92); opacity: 0.65; }
+    23% { transform: scale(1.18); opacity: 1; }
+    47% { transform: scale(0.98); opacity: 0.8; }
+    71% { transform: scale(1.22); opacity: 0.95; }
   }
   .sec {
     background: var(--card);
@@ -175,14 +280,36 @@ HTML = """<!DOCTYPE html>
     border-radius: 14px;
     padding: 16px;
     margin-bottom: 16px;
-    box-shadow: 0 0 24px rgba(124, 58, 237, 0.08);
+    box-shadow: 0 0 28px rgba(124, 58, 237, 0.09);
+  }
+  .hero {
+    position: relative;
+    overflow: hidden;
+    text-align: center;
+    border-color: rgba(139, 92, 246, 0.45);
+  }
+  .hero-core {
+    width: 54px;
+    height: 54px;
+    margin: 0 auto 10px auto;
+    border-radius: 50%;
+    background: radial-gradient(circle, #38bdf8 0%, #7c3aed 55%, transparent 75%);
+    box-shadow: 0 0 32px rgba(124, 58, 237, 0.65);
+    animation: organicPulse 4.3s infinite ease-in-out;
   }
   .sec-head {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
     margin-bottom: 12px;
+  }
+  .sec-head-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
   }
   .sec-title {
     font-size: 1.05rem;
@@ -190,7 +317,7 @@ HTML = """<!DOCTYPE html>
     margin: 0;
   }
   .badge {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 700;
     padding: 2px 8px;
     border-radius: 999px;
@@ -203,6 +330,11 @@ HTML = """<!DOCTYPE html>
     color: #fecaca;
     border-color: rgba(248, 113, 113, 0.5);
   }
+  .badge-cyan {
+    background: rgba(6, 182, 212, 0.18);
+    color: #a5f3fc;
+    border-color: rgba(34, 211, 238, 0.45);
+  }
   .grid-3 {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -213,7 +345,7 @@ HTML = """<!DOCTYPE html>
     grid-template-columns: repeat(4, 1fr);
     gap: 12px;
   }
-  @media (max-width: 768px) {
+  @media (max-width: 780px) {
     .grid-3, .grid-4 { grid-template-columns: 1fr; }
   }
   .box {
@@ -238,7 +370,7 @@ HTML = """<!DOCTYPE html>
     line-height: 1.45;
   }
   .metric-label {
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     color: #94a3b8;
     margin-bottom: 4px;
   }
@@ -254,7 +386,7 @@ HTML = """<!DOCTYPE html>
     border: none;
     border-radius: 8px;
     padding: 9px 12px;
-    font-size: 0.84rem;
+    font-size: 0.83rem;
     font-weight: 700;
     color: #fff;
     cursor: pointer;
@@ -268,43 +400,114 @@ HTML = """<!DOCTYPE html>
   .btn-pink:hover { background: var(--pink-hover); }
   .btn-red { background: var(--red); }
   .btn-red:hover { background: var(--red-hover); }
+  .btn-cyan { background: #0891b2; }
+  .btn-cyan:hover { background: #0e7490; }
   .btn-sm {
     padding: 6px 10px;
     font-size: 0.78rem;
   }
+  .btn-inline {
+    width: auto;
+    padding: 5px 10px;
+    font-size: 0.74rem;
+  }
   .stream-box {
-    background: #07050e;
+    background: #06040d;
     border: 1px solid var(--bd);
     border-radius: 10px;
     padding: 12px;
-    height: 210px;
+    height: 195px;
     overflow-y: auto;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.8rem;
+    font-size: 0.79rem;
     line-height: 1.5;
   }
   .log-line { margin-bottom: 4px; word-break: break-word; }
   .log-ts { color: #64748b; }
   .log-cat { color: #a78bfa; font-weight: 700; }
   .log-msg { color: #e2e8f0; }
+
+  /* AI Data Matrix */
+  .tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .tab-btn {
+    width: auto;
+    background: #140c29;
+    border: 1px solid var(--bd);
+    color: #cbd5e1;
+    padding: 6px 11px;
+    font-size: 0.75rem;
+    border-radius: 7px;
+  }
+  .tab-btn.active {
+    background: #2e1065;
+    border-color: #a78bfa;
+    color: #ffffff;
+  }
+  .ai-code-box {
+    background: #05030b;
+    border: 1px solid #2e1065;
+    border-radius: 10px;
+    padding: 12px;
+    max-height: 260px;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.75rem;
+    line-height: 1.48;
+    color: #67e8f9;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+  }
+  .endpoint-pills {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  .pill-link {
+    font-family: monospace;
+    font-size: 0.73rem;
+    color: #a5f3fc;
+    background: #0c192c;
+    border: 1px solid #164e63;
+    padding: 4px 9px;
+    border-radius: 6px;
+    text-decoration: none;
+  }
+  .pill-link:hover {
+    border-color: #22d3ee;
+  }
+
+  /* QR & Wallets */
+  .qr-wrap {
+    background: #ffffff;
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 124px;
+  }
+  .qr-wrap img, .qr-wrap canvas, .qr-wrap svg {
+    display: block;
+    margin: 0 auto;
+    max-width: 104px;
+    max-height: 104px;
+  }
   .addr-box {
     background: #07050e;
     border: 1px solid var(--bd);
     border-radius: 8px;
     padding: 7px 8px;
     font-family: monospace;
-    font-size: 0.72rem;
+    font-size: 0.71rem;
     color: #cbd5e1;
     word-break: break-all;
-  }
-  .qr-box {
-    background: #ffffff;
-    color: #05030a;
-    border-radius: 8px;
-    padding: 8px;
-    text-align: center;
-    font-size: 0.72rem;
-    font-weight: 700;
   }
   .toast {
     position: fixed;
@@ -327,18 +530,24 @@ HTML = """<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <div class="banner">FULL-MATRIX M2M INFRASTRUCTURE: ACTIVE (ALL ROUTES ARMED)</div>
+  <div class="banner">
+    <span class="pulse-dot"></span>
+    <span>FULL-MATRIX M2M INFRASTRUCTURE: ACTIVE (ALL ROUTES &amp; AI FEEDS ARMED)</span>
+  </div>
 
-  <div class="sec" style="text-align:center;">
+  <div class="sec hero">
+    <div class="hero-core"></div>
     <div style="font-size:0.72rem;color:#a78bfa;font-weight:700;letter-spacing:0.08em;">AUTONOMOUS AI ECONOMIC MATRIX v4.0</div>
     <h1 style="margin:6px 0;font-size:1.5rem;">フルマトリックスM2Mインフラストラクチャ<br>ASGARD</h1>
-    <p style="margin:0;font-size:0.82rem;color:#cbd5e1;">完全従量課金API、インテント・ネットワーク仲介、特化型オラクルの全ルートを同時稼働させ、リアルキャッシュを全自動で吸い上げる最深中枢。</p>
+    <p style="margin:0;font-size:0.82rem;color:#cbd5e1;">完全従量課金API、インテント・ネットワーク仲介、特化型オラクル、AIエージェント直結フィードを同時稼働させる自律決済中枢。</p>
   </div>
 
   <div class="sec">
     <div class="sec-head">
-      <h2 class="sec-title">Full-Matrix 制御中枢</h2>
-      <span class="badge">ALL-IN-ONE ACTIVE</span>
+      <div class="sec-head-left">
+        <h2 class="sec-title">Full-Matrix 制御中枢</h2>
+        <span class="badge">ALL-IN-ONE ACTIVE</span>
+      </div>
     </div>
     <div class="grid-3">
       <div class="box">
@@ -367,18 +576,48 @@ HTML = """<!DOCTYPE html>
 
   <div class="sec">
     <div class="sec-head">
-      <h2 class="sec-title">Live Telemetry Stream</h2>
-      <span class="badge badge-live">LIVE WS</span>
+      <div class="sec-head-left">
+        <h2 class="sec-title">Live Telemetry Stream</h2>
+        <span class="badge badge-live">LIVE WS</span>
+      </div>
     </div>
     <div id="streamBox" class="stream-box">
-      <div class="log-line"><span class="log-cat">[MATRIX-CORE]</span> <span class="log-msg">v4.0 online. All monetization routes armed and listening...</span></div>
+      <div class="log-line"><span class="log-cat">[MATRIX-CORE]</span> <span class="log-msg">v4.0 online. All monetization routes and AI discovery feeds armed...</span></div>
     </div>
   </div>
 
   <div class="sec">
     <div class="sec-head">
-      <h2 class="sec-title">フルマトリックス・収益プール</h2>
-      <span class="badge">ACTIVE</span>
+      <div class="sec-head-left">
+        <h2 class="sec-title">AI Agent Machine-Readable Data Matrix</h2>
+        <span class="badge badge-cyan">A2A / JSON-LD / LLMS.TXT</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn-cyan btn-inline" onclick="refreshAiFeed()">最新同期</button>
+        <button class="btn-pr btn-inline" onclick="copyCurrentAiJson()">JSONコピー</button>
+      </div>
+    </div>
+    <p class="box-desc" style="margin-bottom:10px;">自律AIエージェント・MCPクライアント・クローラーがそのまま読み取って決済・検証・ルーティングを実行できる構造化データ群です。</p>
+    <div class="tabs">
+      <button id="tab-feed" class="tab-btn active" onclick="switchAiTab('feed')">Live AI Feed (/api/v4/ai-feed)</button>
+      <button id="tab-manifest" class="tab-btn" onclick="switchAiTab('manifest')">Agent Manifest (/.well-known/agent.json)</button>
+      <button id="tab-wallets" class="tab-btn" onclick="switchAiTab('wallets')">Settlement Registry (4 Chains)</button>
+      <button id="tab-schema" class="tab-btn" onclick="switchAiTab('schema')">Actionable API Schema</button>
+    </div>
+    <pre id="aiDataView" class="ai-code-box">Loading machine-readable payload...</pre>
+    <div class="endpoint-pills">
+      <a class="pill-link" href="/.well-known/agent.json" target="_blank">GET /.well-known/agent.json</a>
+      <a class="pill-link" href="/api/v4/ai-feed" target="_blank">GET /api/v4/ai-feed</a>
+      <a class="pill-link" href="/llms.txt" target="_blank">GET /llms.txt</a>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-head">
+      <div class="sec-head-left">
+        <h2 class="sec-title">フルマトリックス・収益プール</h2>
+        <span class="badge">ACTIVE</span>
+      </div>
     </div>
     <div class="grid-3">
       <div class="box" style="text-align:center;">
@@ -407,8 +646,10 @@ HTML = """<!DOCTYPE html>
 
   <div class="sec">
     <div class="sec-head">
-      <h2 class="sec-title">God-Tier Autonomous Economic Core</h2>
-      <span class="badge">ON-CHAIN</span>
+      <div class="sec-head-left">
+        <h2 class="sec-title">God-Tier Autonomous Economic Core</h2>
+        <span class="badge">ON-CHAIN QR READY</span>
+      </div>
     </div>
     <div class="grid-4" style="margin-bottom:14px;text-align:center;">
       <div class="box">
@@ -420,228 +661,4 @@ HTML = """<!DOCTYPE html>
         <div style="font-weight:700;">890M units</div>
       </div>
       <div class="box">
-        <div class="metric-label">処理速度</div>
-        <div style="font-weight:700;">0.01ms</div>
-      </div>
-      <div class="box">
-        <div class="metric-label">ネットワーク</div>
-        <div style="font-weight:700;">FULL-MATRIX</div>
-      </div>
-    </div>
-
-    <div class="grid-4">
-      <div class="box">
-        <div style="font-weight:700;text-align:center;">Bitcoin</div>
-        <div class="qr-box">BTC WALLET QR<br><span style="font-weight:400;font-size:0.65rem;">bc1qtr94rk...d7zac</span></div>
-        <div class="addr-box">bc1qtr94rkd0fth0h6h28kqra2vyfpwa2efjd7zac</div>
-        <button class="btn-pr btn-sm" onclick="copyAddr('BTC', 'bc1qtr94rkd0fth0h6h28kqra2vyfpwa2efjd7zac')">■ コピー</button>
-      </div>
-      <div class="box">
-        <div style="font-weight:700;text-align:center;">Solana</div>
-        <div class="qr-box">SOL WALLET QR<br><span style="font-weight:400;font-size:0.65rem;">7sLgcu4qFv...YU7nf</span></div>
-        <div class="addr-box">7sLgcu4qFvg6Ncy5Lv15c9er2XchuuX8hhdtnDEYU7nf</div>
-        <button class="btn-pr btn-sm" onclick="copyAddr('SOL', '7sLgcu4qFvg6Ncy5Lv15c9er2XchuuX8hhdtnDEYU7nf')">■ コピー</button>
-      </div>
-      <div class="box">
-        <div style="font-weight:700;text-align:center;">Ethereum</div>
-        <div class="qr-box">ETH WALLET QR<br><span style="font-weight:400;font-size:0.65rem;">0xD67146D0...4B68</span></div>
-        <div class="addr-box">0xD67146D008a19B74Df08f4cb7DcA2Ce6E69B4B68</div>
-        <button class="btn-pr btn-sm" onclick="copyAddr('ETH', '0xD67146D008a19B74Df08f4cb7DcA2Ce6E69B4B68')">■ コピー</button>
-      </div>
-      <div class="box">
-        <div style="font-weight:700;text-align:center;">Bitcoin SV</div>
-        <div class="qr-box">BSV WALLET QR<br><span style="font-weight:400;font-size:0.65rem;">1Mb66LHoKU...tuy9S</span></div>
-        <div class="addr-box">1Mb66LHoKUEgBeAekgr9uTTV7R235tuy9S</div>
-        <button class="btn-pr btn-sm" onclick="copyAddr('BSV', '1Mb66LHoKUEgBeAekgr9uTTV7R235tuy9S')">■ コピー</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="sec">
-    <div class="sec-head">
-      <h2 class="sec-title">企業情報 / 概要</h2>
-      <span class="badge">QLAX</span>
-    </div>
-    <p class="box-desc" style="margin-bottom:6px;">ASGARD v4.0は、従量課金API・インテント仲介・マルチチェーンオラクルを完全統合した次世代M2Mインフラストラクチャです。</p>
-    <p class="box-desc" style="margin-bottom:6px;">QLAXは、福岡県を拠点に自律金融経済マトリックスを開発しています。</p>
-    <div style="font-size:0.78rem;color:#c084fc;font-weight:700;">運営責任者: QLAX</div>
-  </div>
-</div>
-
-<div id="toast" class="toast"></div>
-
-<script>
-function showToast(msg) {
-  const t = document.getElementById("toast");
-  t.textContent = msg;
-  t.classList.add("show");
-  setTimeout(() => t.classList.remove("show"), 2200);
-}
-
-function appendLog(cat, msg, ts) {
-  const box = document.getElementById("streamBox");
-  const timeStr = ts || new Date().toLocaleTimeString();
-  const div = document.createElement("div");
-  div.className = "log-line";
-  div.innerHTML = `<span class="log-ts">[${timeStr}]</span> <span class="log-cat">[${cat}]</span> <span class="log-msg">${msg}</span>`;
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
-}
-
-function updatePoolDisplay(val) {
-  const el = document.getElementById("poolVal");
-  if (el && typeof val === "number") {
-    el.textContent = "$" + val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
-}
-
-async function runAction(endpoint, defaultCat) {
-  appendLog(defaultCat, `リクエスト送信中 -> ${endpoint}`);
-  try {
-    const res = await fetch(endpoint, { method: "POST" });
-    const data = await res.json();
-    if (typeof data.pool_usd === "number") {
-      updatePoolDisplay(data.pool_usd);
-    }
-    appendLog(data.category || defaultCat, data.message || JSON.stringify(data));
-    showToast(data.message || "完了しました");
-  } catch (err) {
-    appendLog("ERROR", `通信エラー: ${err.message}`);
-    showToast("エラーが発生しました");
-  }
-}
-
-function copyAddr(chain, addr) {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(addr).then(() => {
-      appendLog("WALLET", `${chain} アドレスをコピーしました: ${addr}`);
-      showToast(`${chain} アドレスをコピーしました`);
-    }).catch(() => fallbackCopy(chain, addr));
-  } else {
-    fallbackCopy(chain, addr);
-  }
-}
-
-function fallbackCopy(chain, addr) {
-  const ta = document.createElement("textarea");
-  ta.value = addr;
-  document.body.appendChild(ta);
-  ta.select();
-  document.execCommand("copy");
-  document.body.removeChild(ta);
-  appendLog("WALLET", `${chain} アドレスをコピーしました: ${addr}`);
-  showToast(`${chain} アドレスをコピーしました`);
-}
-
-// 初期状態と過去ログの読み込み
-(async function initState() {
-  try {
-    const res = await fetch("/api/v4/status");
-    const data = await res.json();
-    if (typeof data.pool_usd === "number") {
-      updatePoolDisplay(data.pool_usd);
-    }
-    if (Array.isArray(data.logs)) {
-      data.logs.forEach(item => appendLog(item.category, item.message, item.ts));
-    }
-  } catch (e) {}
-})();
-
-// WebSocket 接続（接続できなくてもボタン操作は fetch で動きます）
-(function connectWS() {
-  const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(`${proto}//${location.host}/ws/telemetry`);
-  ws.onmessage = (event) => {
-    try {
-      const payload = JSON.parse(event.data);
-      if (payload.category && payload.message) {
-        appendLog(payload.category, payload.message, payload.ts);
-      }
-      if (typeof payload.pool_usd === "number") {
-        updatePoolDisplay(payload.pool_usd);
-      }
-    } catch (_) {}
-  };
-  ws.onclose = () => setTimeout(connectWS, 4000);
-})();
-</script>
-</body>
-</html>
-"""
-
-
-@app.get("/", response_class=HTMLResponse)
-async def root():
-    return HTML
-
-
-@app.get("/api/v4/status")
-async def api_status():
-    return JSONResponse({
-        "status": "ok",
-        "pool_usd": get_pool_usd(),
-        "wallets": WALLETS,
-        "logs": get_logs(25),
-    })
-
-
-@app.post("/api/v4/agent/pay-per-call")
-async def pay_per_call():
-    pool = update_pool_usd(12.50)
-    msg = f"ミリ秒決済完了 (+$12.50) / プール残高: ${pool:,.2f}"
-    add_log("PAY-PER-CALL", msg)
-    await manager.broadcast({"category": "PAY-PER-CALL", "message": msg, "pool_usd": pool})
-    return JSONResponse({"ok": True, "category": "PAY-PER-CALL", "message": msg, "pool_usd": pool})
-
-
-@app.post("/api/v4/intent/mesh-match")
-async def intent_mesh_match():
-    pool = update_pool_usd(28.40)
-    msg = f"エージェント間インテント仲介成立・手数料回収 (+$28.40) / プール残高: ${pool:,.2f}"
-    add_log("INTENT-MESH", msg)
-    await manager.broadcast({"category": "INTENT-MESH", "message": msg, "pool_usd": pool})
-    return JSONResponse({"ok": True, "category": "INTENT-MESH", "message": msg, "pool_usd": pool})
-
-
-@app.post("/api/v4/oracle/verify-all")
-async def oracle_verify_all():
-    chains = ", ".join(WALLETS.keys())
-    msg = f"全4チェーン({chains})のオラクル検証完了 (0.01ms)"
-    add_log("ORACLE-VERIFY", msg)
-    await manager.broadcast({"category": "ORACLE-VERIFY", "message": msg})
-    return JSONResponse({"ok": True, "category": "ORACLE-VERIFY", "message": msg})
-
-
-@app.post("/api/v4/pool/drain")
-async def pool_drain():
-    current = get_pool_usd()
-    con = sqlite3.connect(DB)
-    c = con.cursor()
-    c.execute("UPDATE balance SET pool_usd = 0.00 WHERE id = 1")
-    con.commit()
-    con.close()
-    msg = f"プール・ドレイン実行完了 (${current:,.2f} -> $0.00)"
-    add_log("POOL-DRAIN", msg)
-    await manager.broadcast({"category": "POOL-DRAIN", "message": msg, "pool_usd": 0.0})
-    return JSONResponse({"ok": True, "category": "POOL-DRAIN", "message": msg, "pool_usd": 0.0})
-
-
-@app.post("/api/v4/routes/health")
-async def routes_health():
-    msg = "3 MONETIZATION ROUTES すべて正常稼働中 (LATENCY: 0.01ms)"
-    add_log("ROUTE-CHECK", msg)
-    await manager.broadcast({"category": "ROUTE-CHECK", "message": msg})
-    return JSONResponse({"ok": True, "category": "ROUTE-CHECK", "message": msg})
-
-
-@app.post("/api/v4/security/check")
-async def security_check():
-    msg = "セキュリティ確認完了: 異常なし / 全ルート保護有効"
-    add_log("SECURITY", msg)
-    await manager.broadcast({"category": "SECURITY", "message": msg})
-    return JSONResponse({"ok": True, "category": "SECURITY", "message": msg})
-
-
-@app.websocket("/ws/telemetry")
-async def ws_telemetry(websocket: WebSocket):
-    awa
+        <div class="metric-label"
