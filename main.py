@@ -176,7 +176,7 @@ FULL-MATRIX M2M INFRASTRUCTURE: ACTIVE (ALL ROUTES ARMED)
     <h2>企業情報 / 概要 <span class="tag">QLAX</span></h2>
     <p style="font-size:0.85rem;margin:0 0 8px 0;">ASGARD v4.0は、従量課金API・インテント仲介・マルチチェーンオラクルを完全統合した次世代M2Mインフラストラクチャです。</p>
     <p style="font-size:0.85rem;margin:0 0 8px 0;">QLAXは、福岡県豊前市を拠点に自律金融経済マトリックスを開発しています。</p>
-    <p style="font-size:0.85rem;margin:0;color:var(--tx);"><strong>運営責任者:</strong> Daisuke Higuchi</p>
+    <p style="font-size:0.85rem;margin:0;color:var(--tx);"><strong>運営責任者:</strong> QLAX</p>
   </div>
 </div>
 
