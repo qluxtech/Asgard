@@ -1,4 +1,4 @@
-くimport os, sqlite3, asyncio, json
+import os, sqlite3, asyncio, json
 import httpx
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
