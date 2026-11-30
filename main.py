@@ -82,7 +82,7 @@ FULL-MATRIX M2M INFRASTRUCTURE: ACTIVE (ALL ROUTES ARMED)
 <div class="wrap">
   <div class="sec" style="text-align:center;background:radial-gradient(circle at center,#2e1065,#05030a);border-color:var(--bd-glow);">
     <div style="font-size:0.80rem;color:var(--tx);margin-bottom:6px;font-weight:bold;">AUTONOMOUS AI ECONOMIC MATRIX v4.0</div>
-    <h1 style="color:#fff;margin:0 0 10px 0;">フルマトリックスM2Mインフラストラクチャ<br>「ASGARD v4.0」</h1>
+    <h1 style="color:#fff;margin:0 0 10px 0;">フルマトリックスM2Mインフラストラクチャ<br>　ASGARD </h1>
     <p style="color:#e2e8f0;max-width:800px;margin:0 auto;">完全従量課金API、インテント・ネットワーク仲介、特化型オラクルの全ルートを同時稼働させ、リアルキャッシュを全自動で吸い上げる最高中枢。</p>
   </div>
 
@@ -175,7 +175,7 @@ FULL-MATRIX M2M INFRASTRUCTURE: ACTIVE (ALL ROUTES ARMED)
   <div class="sec">
     <h2>企業情報 / 概要 <span class="tag">QLAX</span></h2>
     <p style="font-size:0.85rem;margin:0 0 8px 0;">ASGARD v4.0は、従量課金API・インテント仲介・マルチチェーンオラクルを完全統合した次世代M2Mインフラストラクチャです。</p>
-    <p style="font-size:0.85rem;margin:0 0 8px 0;">QLAXは、福岡県豊前市を拠点に自律金融経済マトリックスを開発しています。</p>
+    <p style="font-size:0.85rem;margin:0 0 8px 0;">QLAXは、福岡県を拠点に自律金融経済マトリックスを開発しています。</p>
     <p style="font-size:0.85rem;margin:0;color:var(--tx);"><strong>運営責任者:</strong> QLAX</p>
   </div>
 </div>
