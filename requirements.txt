@@ -5,4 +5,4 @@ langchain-core
 langchain-openai
 langsmith
 httpx
-uvicorn app.main:app ...
+uvicorn app.main:app 
