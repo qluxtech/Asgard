@@ -1023,5 +1023,9 @@ async def ws_telemetry(websocket: WebSocket):
         manager.disconnect(websocket)
 
 
-      <div class="box">
+   File "/opt/render/project/src/main.py", line 1026
+  <div class="box">
+IndentationError: unindent does not match any outer indentation level
+
+    <div class="box">
         <div class="metric-label"
