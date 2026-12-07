@@ -43,3 +43,4 @@ async def fetch_address_utxos(address: str, network: str = "mainnet"):
         return {"ok": True, "address": address, "network": network, "utxos": utxos}
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e), "utxos": []}, status_code=502)
+
