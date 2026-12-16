@@ -957,6 +957,129 @@ function appendLog(cat, msg, ts) {
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
 }
+ALL_CHAINS = ["BTC", "SOL", "ETH", "BSV"]
+
+
+@app.post("/api/v4/agent/pay-per-call")
+async def pay_per_call(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    chain = (body.get("chain") or "BSV").strip().upper()
+    txid = (body.get("txid") or "").strip()
+    min_raw = int(body.get("min_amount_raw", 1) or 1)
+
+    if not txid:
+        pool = update_pool_usd(12.50)
+        msg = f"Simulated micro-call recorded (+$12.50) / pool: ${pool:.2f}"
+        add_log("PAY-PER-CALL-SIM", msg)
+        await manager.broadcast({"category": "PAY-PER-CALL", "message": msg, "pool_usd": pool})
+        return JSONResponse(
+            {
+                "ok": True,
+                "verified": False,
+                "mode": "simulated",
+                "message": "No txid provided; ran in simulation mode. Pass chain and txid for real on-chain settlement.",
+                "pool_usd": pool,
+            }
+        )
+
+    try:
+        check = verify_onchain_payment(chain, txid, min_amount_raw=min_raw)
+    except urllib.error.HTTPError as e:
+        return JSONResponse(
+            {"ok": False, "verified": False, "chain": chain, "txid": txid, "error": f"upstream HTTP {e.code}"},
+            status_code=502,
+        )
+    except Exception as e:
+        return JSONResponse(
+            {"ok": False, "verified": False, "chain": chain, "txid": txid, "error": str(e)},
+            status_code=502,
+        )
+
+    if not check.get("verified"):
+        return JSONResponse({"ok": False, **check}, status_code=402)
+
+    _record_verified_tx(txid, chain, int(check.get("amount_raw", 0)))
+    raw_val = int(check.get("amount_raw", 0))
+    if chain == "BTC":
+        usd_delta = round(raw_val / 100_000_000 * 90000.0, 6)
+    elif chain == "SOL":
+        usd_delta = round(raw_val / 1_000_000_000 * 150.0, 6)
+    elif chain == "ETH":
+        usd_delta = round(raw_val / 10**18 * 3000.0, 6)
+    else:
+        usd_delta = round(raw_val / 100_000_000 * 50.0, 6)
+
+    pool = update_pool_usd(max(usd_delta, 0.01))
+    msg = f"Verified {chain} tx {txid[:12]}... ({check['amount_raw']} {check['unit']})"
+    add_log("PAY-PER-CALL-LIVE", msg)
+    await manager.broadcast({"category": "PAY-PER-CALL", "message": msg, "pool_usd": pool})
+    return JSONResponse({"ok": True, **check, "pool_usd": pool})
+
+
+@app.post("/api/v4/oracle/verify-all")
+async def oracle_verify_all(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    txid = (body.get("txid") or "").strip()
+    preferred_chain = (body.get("chain") or "").strip().upper()
+
+    if not txid:
+        chains_status = {
+            c: {"wallet": addr, "oracle_ready": c in ALL_CHAINS}
+            for c, addr in WALLETS.items()
+        }
+        return JSONResponse(
+            {
+                "ok": True,
+                "mode": "registry_status",
+                "verified": False,
+                "supported_live_chains": ALL_CHAINS,
+                "chains": chains_status,
+                "hint": "POST JSON with {'chain': 'BTC' | 'SOL' | 'ETH' | 'BSV', 'txid': '<transaction_hash>'} to verify an on-chain deposit.",
+            }
+        )
+
+    chains_to_try = [preferred_chain] if preferred_chain in ALL_CHAINS else ALL_CHAINS
+    results = {}
+
+    for c_name in chains_to_try:
+        try:
+            res = verify_onchain_payment(c_name, txid, min_amount_raw=1)
+        except Exception as e:
+            res = {"verified": False, "chain": c_name, "txid": txid, "error": str(e)}
+        results[c_name] = res
+        if res.get("verified"):
+            _record_verified_tx(txid, c_name, int(res.get("amount_raw", 0)))
+            msg = f"Oracle verified {c_name} tx {txid[:12]}... ({res['amount_raw']} {res['unit']})"
+            add_log("ORACLE-VERIFIED", msg)
+            await manager.broadcast({"category": "ORACLE-VERIFIED", "message": msg})
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "verified": True,
+                    "matched_chain": c_name,
+                    "settlement": res,
+                    "checked_chains": results,
+                }
+            )
+
+    return JSONResponse(
+        {
+            "ok": False,
+            "verified": False,
+            "txid": txid,
+            "checked_chains": results,
+        },
+        status_code=404,
+    )
+
 
 function updatePoolDisplay(val) {
   const el = document.getElementById("poolVal");
