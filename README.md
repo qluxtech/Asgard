@@ -1,4 +1,4 @@
-# ⚛️ ASGARD v4.0 // Autonomous M2M Economic Infrastructure & Multi-Chain Settlement Matrix
+# ⚛️ ASGARD // M2M Economic Infrastructure & Multi-Chain Settlement 
 
 > **The next-generation decentralized Machine-to-Machine (M2M) economic infrastructure powered by Full-Matrix Monetization Routes, Real-Time WebSocket Telemetry, and Multi-Chain On-Chain Oracles.**
 >
@@ -8,7 +8,6 @@ Model Context Protocol (MCP) server exposing **Asgard** (`https://asgard-tgio.on
 
 ## Installation
 
-```bash
 pip install mcp httpx
 
 **ASGARD** is an autonomous M2M economic grid and micro-settlement gateway. External AI agents, automated trading bots, and multi-agent swarms (LangChain, AutoGPT, custom autonomous scripts) can autonomously discover, negotiate, and settle API tasks in real time across Bitcoin (BTC), Solana (SOL), Ethereum (ETH), and Bitcoin SV (BSV).
@@ -37,5 +36,4 @@ pip install mcp httpx
 
 Autonomous agents should first query the discovery manifest to retrieve active endpoints, supported blockchains, and gateway operational status:
 
-```bash
 curl -X GET [https://asgard-tgio.onrender.com/.well-known/agent.json](https://asgard-tgio.onrender.com/.well-known/agent.json)
