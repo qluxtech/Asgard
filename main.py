@@ -6,6 +6,8 @@ import hashlib
 from datetime import datetime, timezone
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+import urllib.request
+import urllib.error
 
 DB = os.getenv("DB_PATH", "asgard_real.db")
 
@@ -79,6 +81,221 @@ def get_logs(limit: int = 30):
         {"id": r[0], "ts": r[1], "category": r[2], "message": r[3]}
         for r in reversed(rows)
     ]
+def _fetch_json_post(url: str, payload: dict, timeout: int = 8) -> dict:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Asgard-M2M-Oracle/4.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _fetch_json_get(url: str, timeout: int = 8) -> dict:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Asgard-M2M-Oracle/4.0"},
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _is_tx_already_verified(txid: str) -> bool:
+    con = sqlite3.connect(DB)
+    c = con.cursor()
+    c.execute("SELECT 1 FROM verified_txs WHERE txid = ?", (txid,))
+    row = c.fetchone()
+    con.close()
+    return row is not None
+
+
+def _record_verified_tx(txid: str, chain: str, amount_raw: int) -> None:
+    con = sqlite3.connect(DB)
+    c = con.cursor()
+    c.execute(
+        "INSERT OR IGNORE INTO verified_txs (txid, chain, amount_raw) VALUES (?, ?, ?)",
+        (txid, chain, amount_raw),
+    )
+    con.commit()
+    con.close()
+
+
+def verify_onchain_payment(chain: str, txid: str, min_amount_raw: int = 1) -> dict:
+    chain_upper = (chain or "").strip().upper()
+    tx_clean = (txid or "").strip()
+
+    if not tx_clean:
+        return {"verified": False, "error": "txid is required", "chain": chain_upper}
+
+    if _is_tx_already_verified(tx_clean):
+        return {
+            "verified": False,
+            "error": "txid has already been verified and settled",
+            "chain": chain_upper,
+            "txid": tx_clean,
+        }
+
+    if chain_upper == "BTC":
+        target_addr = WALLETS["BTC"]
+        tx_data = _fetch_json_get(f"https://mempool.space/api/tx/{tx_clean}")
+        received_sats = 0
+        for vout in tx_data.get("vout", []):
+            if vout.get("scriptpubkey_address") == target_addr:
+                received_sats += int(vout.get("value", 0))
+
+        confirmed = bool((tx_data.get("status") or {}).get("confirmed", False))
+        if received_sats >= min_amount_raw:
+            return {
+                "verified": True,
+                "mode": "onchain",
+                "chain": "BTC",
+                "txid": tx_clean,
+                "recipient": target_addr,
+                "amount_raw": received_sats,
+                "unit": "satoshis",
+                "confirmed": confirmed,
+            }
+        return {
+            "verified": False,
+            "mode": "onchain",
+            "chain": "BTC",
+            "txid": tx_clean,
+            "recipient": target_addr,
+            "amount_raw": received_sats,
+            "required_raw": min_amount_raw,
+            "unit": "satoshis",
+            "error": "insufficient amount sent to BTC settlement wallet",
+        }
+
+    if chain_upper == "SOL":
+        target_addr = WALLETS["SOL"]
+        rpc_url = os.getenv("SOLANA_RPC_URL", "https://api.mainnet-beta.solana.com")
+        rpc_res = _fetch_json_post(
+            rpc_url,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "getTransaction",
+                "params": [
+                    tx_clean,
+                    {"encoding": "json", "maxSupportedTransactionVersion": 0},
+                ],
+            },
+        )
+        result = rpc_res.get("result")
+        if not result:
+            return {
+                "verified": False,
+                "mode": "onchain",
+                "chain": "SOL",
+                "txid": tx_clean,
+                "error": "transaction not found on Solana RPC",
+            }
+
+        msg = result.get("transaction", {}).get("message", {})
+        meta = result.get("meta") or {}
+        keys = msg.get("accountKeys", [])
+        pre_bal = meta.get("preBalances", [])
+        post_bal = meta.get("postBalances", [])
+
+        received_lamports = 0
+        for idx, key_item in enumerate(keys):
+            pubkey = key_item.get("pubkey") if isinstance(key_item, dict) else key_item
+            if pubkey == target_addr and idx < len(pre_bal) and idx < len(post_bal):
+                diff = int(post_bal[idx]) - int(pre_bal[idx])
+                if diff > 0:
+                    received_lamports += diff
+
+        if received_lamports >= min_amount_raw:
+            return {
+                "verified": True,
+                "mode": "onchain",
+                "chain": "SOL",
+                "txid": tx_clean,
+                "recipient": target_addr,
+                "amount_raw": received_lamports,
+                "unit": "lamports",
+                "slot": result.get("slot"),
+            }
+        return {
+            "verified": False,
+            "mode": "onchain",
+            "chain": "SOL",
+            "txid": tx_clean,
+            "recipient": target_addr,
+            "amount_raw": received_lamports,
+            "required_raw": min_amount_raw,
+            "unit": "lamports",
+            "error": "insufficient lamports received by SOL settlement wallet",
+        }
+
+    if chain_upper == "ETH":
+        target_addr = WALLETS["ETH"].lower()
+        rpc_url = os.getenv("ETH_RPC_URL", "https://ethereum-rpc.publicnode.com")
+        tx_res = _fetch_json_post(
+            rpc_url,
+            {"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionByHash", "params": [tx_clean]},
+        )
+        rcpt_res = _fetch_json_post(
+            rpc_url,
+            {"jsonrpc": "2.0", "id": 2, "method": "eth_getTransactionReceipt", "params": [tx_clean]},
+        )
+        tx_obj = tx_res.get("result")
+        rcpt_obj = rcpt_res.get("result")
+        if not tx_obj:
+            return {
+                "verified": False,
+                "mode": "onchain",
+                "chain": "ETH",
+                "txid": tx_clean,
+                "error": "transaction not found on Ethereum RPC",
+            }
+
+        to_addr = (tx_obj.get("to") or "").lower()
+        value_wei = int(tx_obj.get("value", "0x0"), 16)
+        status_ok = (rcpt_obj or {}).get("status") == "0x1"
+
+        if to_addr == target_addr and status_ok and value_wei >= min_amount_raw:
+            return {
+                "verified": True,
+                "mode": "onchain",
+                "chain": "ETH",
+                "txid": tx_clean,
+                "recipient": WALLETS["ETH"],
+                "amount_raw": value_wei,
+                "unit": "wei",
+                "confirmed": rcpt_obj is not None,
+            }
+        return {
+            "verified": False,
+            "mode": "onchain",
+            "chain": "ETH",
+            "txid": tx_clean,
+            "recipient": WALLETS["ETH"],
+            "amount_raw": value_wei if to_addr == target_addr else 0,
+            "required_raw": min_amount_raw,
+            "unit": "wei",
+            "error": "ETH transfer not matched, failed, or below minimum amount",
+        }
+
+    if chain_upper == "BSV":
+        target_addr = WALLETS["BSV"]
+        tx_data = _fetch_json_get(f"https://api.whatsonchain.com/v1/bsv/main/tx/hash/{tx_clean}")
+        received_sats = 0
+        for out in tx_data.get("vout", []):
+            spk = out.get("scriptPubKey", {})
+            addrs = spk.get("addresses") or ([spk["address"]] if spk.get("address") else [])
+            if target_addr in addrs:
+                val_bsv = float(out.get("value", 0.0))
+                received_sats += int(round(val_bsv * 100_000_000))
+
+        confirmations = int(tx_data.get("confirmations", 0) or 0)
+        if received
 
 
 def get_pool_usd() -> float:
