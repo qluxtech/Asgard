@@ -1021,6 +1021,4 @@ async def ws_telemetry(websocket: WebSocket):
         manager.disconnect(websocket)
     except Exception:
         manager.disconnect(websocket)
-
-    <div class="box">
-        <div class="metric-label"
+        
