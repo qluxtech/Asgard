@@ -295,7 +295,7 @@ def verify_onchain_payment(chain: str, txid: str, min_amount_raw: int = 1) -> di
                 received_sats += int(round(val_bsv * 100_000_000))
 
         confirmations = int(tx_data.get("confirmations", 0) or 0)
-        if received...:
+        if received
 
 
 def get_pool_usd() -> float:
