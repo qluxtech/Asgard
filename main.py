@@ -295,8 +295,29 @@ def verify_onchain_payment(chain: str, txid: str, min_amount_raw: int = 1) -> di
                 received_sats += int(round(val_bsv * 100_000_000))
 
         confirmations = int(tx_data.get("confirmations", 0) or 0)
-        if received
 
+        if received_sats >= min_amount_raw:
+            return {
+                "verified": True,
+                "mode": "onchain",
+                "chain": "BSV",
+                "txid": tx_clean,
+                "recipient": WALLETS["BSV"],
+                "amount_raw": received_sats,
+                "unit": "sats",
+                "confirmed": confirmations > 0,
+            }
+        return {
+            "verified": False,
+            "mode": "onchain",
+            "chain": "BSV",
+            "txid": tx_clean,
+            "recipient": WALLETS["BSV"],
+            "amount_raw": received_sats,
+            "required_raw": min_amount_raw,
+            "unit": "sats",
+            "error": "BSV transfer not matched or below minimum amount",
+        }
 
 def get_pool_usd() -> float:
     con = sqlite3.connect(DB)
