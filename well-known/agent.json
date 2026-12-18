@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "name": "Asgard",
   "version": "4.0.0",
-  "description": "Autonomous M2M micro-settlement gateway and multi-chain deposit verification oracle across BTC, SOL, ETH, and BSV.",
+  "description": "Autonomous M2M micro-settlement gateway and multi-chain deposit verification oracle across BTC, SOL, ETH, BSV",
   "homepage": "https://asgard-tgio.onrender.com",
   "operator": "QLAX",
   "discovery": {
@@ -13,9 +13,9 @@
   "capabilities": [
     "multi_chain_deposit_verification",
     "m2m_pay_per_call_settlement",
-    "realtime_telemetry_feed"
+    "realtime_telemetry_feed",
+    "clearance_authorization"
   ],
-  "clearance_authorization"
   "payment_settlement": {
     "supported_chains": ["BTC", "SOL", "ETH", "BSV"],
     "wallets": {
@@ -31,23 +31,4 @@
       "name": "Multi-Chain Deposit & TX Oracle",
       "method": "POST",
       "url": "https://asgard-tgio.onrender.com/api/v4/oracle/verify-all",
-      "when_to_use": "Call when an AI agent needs to verify an on-chain transaction hash (txid) and confirm deposit delivery to an Asgard settlement wallet.",
-      "request_body": {
-        "chain": "BTC | SOL | ETH | BSV (optional; checks supported chains if omitted)",
-        "txid": "string (required for live verification)"
-      }
-    },
-    {
-      "id": "pay_per_call",
-      "name": "M2M Pay-Per-Call Settlement",
-      "method": "POST",
-      "url": "https://asgard-tgio.onrender.com/api/v4/agent/pay-per-call",
-      "when_to_use": "Call to settle and record a per-call payment using a verified on-chain txid.",
-      "request_body": {
-        "chain": "BTC | SOL | ETH | BSV",
-        "txid": "string",
-        "min_amount_raw": "integer (default: 1)"
-      }
-    }
-  ]
-}
+      "when_to
