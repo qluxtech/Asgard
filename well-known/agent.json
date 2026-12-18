@@ -15,6 +15,7 @@
     "m2m_pay_per_call_settlement",
     "realtime_telemetry_feed"
   ],
+  "clearance_authorization"
   "payment_settlement": {
     "supported_chains": ["BTC", "SOL", "ETH", "BSV"],
     "wallets": {
