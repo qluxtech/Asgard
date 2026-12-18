@@ -2,8 +2,6 @@ import hashlib, hmac, json, os, time, uuid
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
-from clearance_routes import router as clearance_router
-app.include_router(clearance_router)
 
 router = APIRouter()
 RECEIPTS: dict[str, dict] = {}
