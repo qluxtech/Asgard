@@ -492,3 +492,4 @@ INDEX_HTML = """<!doctype html>
       document.querySelectorAll("[data-url]").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       currentPayloadUrl = btn.dataset.url;
+      """
