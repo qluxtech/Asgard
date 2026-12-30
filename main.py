@@ -491,4 +491,4 @@ INDEX_HTML = """<!doctype html>
     function switchPayload(btn) {
       document.querySelectorAll("[data-url]").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      currentPayloadUrl = btn.d
+      currentPayloadUrl = btn.dataset.url;
