@@ -493,3 +493,6 @@ INDEX_HTML = """<!doctype html>
       btn.classList.add("active");
       currentPayloadUrl = btn.dataset.url;
       """
+　　　@app.get("/", response_class=HTMLResponse)
+def index():
+    return HTMLResponse(content=INDEX_HTML)
